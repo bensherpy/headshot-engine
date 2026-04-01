@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Headshot Batch Viewer (V2.5)</title>
+  <style>
+    :root { color-scheme: light; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: #f6f7f9; color: #111; }
+    .wrap { max-width: 1320px; margin: 0 auto; padding: 12px; }
+    .toolbar { position: sticky; top: 0; z-index: 20; background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 10px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .toolbar label { font-size: 12px; color: #444; display: flex; gap: 6px; align-items: center; }
+    .toolbar select, .toolbar button { font-size: 12px; padding: 5px 8px; }
+    .meta { font-size: 12px; color: #555; margin: 8px 0 10px; }
+    .cards { display: grid; gap: 10px; }
+    .card { display: grid; grid-template-columns: 300px 1fr; gap: 12px; background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 10px; }
+    .imageWrap { background: #f0f0f0; border-radius: 6px; border: 1px solid #e3e3e3; min-height: 200px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .imageWrap img { width: 100%; height: auto; display: block; }
+    .head { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+    .filename { font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+    .row { border: 1px solid #ececec; border-radius: 6px; margin-top: 7px; }
+    .rowTop { display: grid; grid-template-columns: 130px 1fr 110px; gap: 8px; align-items: start; padding: 7px; font-size: 12px; }
+    .name { font-weight: 700; }
+    .muted { color: #555; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+    .tier-good { background: #d8f2dc; color: #156c26; }
+    .tier-fixable { background: #ffe8bf; color: #8b5a00; }
+    .tier-bad { background: #ffd7d7; color: #9e1d1d; }
+    .row.profile-highlight-notgood { box-shadow: inset 4px 0 0 #c2410c; background: #fff7ed; }
+    .row.profile-highlight-fixable { box-shadow: inset 4px 0 0 #ca8a04; background: #fffbeb; }
+    .pill { display: inline-block; padding: 2px 6px; border-radius: 6px; border: 1px solid #e5e5e5; background: #fafafa; font-size: 11px; margin: 2px 4px 2px 0; }
+    .section { margin-top: 8px; font-size: 12px; }
+    .section h4 { margin: 0 0 4px; font-size: 12px; color: #333; }
+    ul { margin: 0; padding-left: 18px; }
+    pre { margin: 0; padding: 8px; background: #0b1020; color: #e8eefc; border-radius: 6px; overflow: auto; font-size: 11px; max-height: 320px; display: none; }
+    pre.show { display: block; }
+    .expandBtn { border: 1px solid #d0d0d0; border-radius: 5px; background: #fff; cursor: pointer; }
+    .notes { margin-top: 8px; }
+    .notes textarea { width: 100%; min-height: 54px; resize: vertical; font-size: 12px; padding: 6px; border: 1px solid #ddd; border-radius: 6px; }
+    .empty { text-align: center; color: #666; font-size: 13px; padding: 16px; }
+    .error { margin-top: 8px; color: #a40000; font-size: 12px; }
+    @media (max-width: 980px) { .card { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="toolbar">
+      <label>Human Label
+        <select id="filterLabel">
+          <option value="all">all</option>
+          <option value="unlabelled">unlabelled</option>
+          <option value="good">good</option>
+          <option value="bad">bad</option>
+          <option value="borderline">borderline</option>
+        </select>
+      </label>
+      <label>Profile highlight
+        <select id="filterProfile">
+          <option value="all">(none)</option>
+          <optgroup label="Not V2.5 good">
+            <option value="ng:lenient">lenient ≠ good</option>
+            <option value="ng:new_zealand">new_zealand ≠ good</option>
+            <option value="ng:brazil_evisa">brazil_evisa ≠ good</option>
+          </optgroup>
+          <optgroup label="Fixable (V2.5)">
+            <option value="fx:lenient">lenient = fixable</option>
+            <option value="fx:new_zealand">new_zealand = fixable</option>
+            <option value="fx:brazil_evisa">brazil_evisa = fixable</option>
+            <option value="fx:any">any profile fixable</option>
+          </optgroup>
+        </select>
+      </label>
+      <label>Sort
+        <select id="sortBy">
+          <option value="filename">filename</option>
+          <option value="worst-v25">worst V2.5 tier</option>
+        </select>
+      </label>
+      <button id="saveBtn" type="button">Save Labels</button>
+      <label>Load JSON
+        <input id="fileLoader" type="file" accept=".json,application/json" />
+      </label>
+    </div>
+
+    <p class="meta" style="font-size:12px;color:#444;margin:10px 0 0;line-height:1.45;max-width:960px;">
+      <strong>Pre vs post advisory (both are V2.5):</strong> open two browser tabs — load your <em>older</em> batch JSON (before the advisory fix) in one, and the <em>new</em> run in the other. Compare the <strong>V2.5</strong> tier and outcomes; that is the before/after. The second badge (<strong>Engine</strong>) is not the previous file — it is the tier from CV+LLM in the <em>same</em> response, before structured outcomes are applied.
+    </p>
+
+    <div class="meta" id="meta"></div>
+    <div class="error" id="error"></div>
+    <div class="cards" id="cards"></div>
+  </div>
+
+  <script>
+    const PROFILES = ['lenient', 'new_zealand', 'brazil_evisa'];
+    const profileNames = { lenient: 'Lenient', new_zealand: 'New Zealand', brazil_evisa: 'Brazil' };
+    const tierRank = { good: 1, fixable: 2, bad: 3 };
+    const state = { data: null };
+
+    function esc(v) {
+      const d = document.createElement('div');
+      d.textContent = String(v ?? '');
+      return d.innerHTML;
+    }
+
+    function tierOf(payload) {
+      const v = payload && payload.verdictV25;
+      if (v === 'good' || v === 'fixable' || v === 'bad') return v;
+      const vv = payload && payload.verdict;
+      if (vv === 'good' || vv === 'fixable' || vv === 'bad') return vv;
+      return 'bad';
+    }
+
+    /** @returns {{ type: 'none' } | { type: 'notgood', profile: string } | { type: 'fixable', profile: string } | { type: 'fixable_any' }} */
+    function parseProfileFilter(raw) {
+      if (!raw || raw === 'all') return { type: 'none' };
+      if (raw.startsWith('ng:')) return { type: 'notgood', profile: raw.slice(3) };
+      if (raw === 'fx:any') return { type: 'fixable_any' };
+      if (raw.startsWith('fx:')) return { type: 'fixable', profile: raw.slice(3) };
+      if (PROFILES.includes(raw)) return { type: 'notgood', profile: raw };
+      return { type: 'none' };
+    }
+
+    function passesProfileHighlightFilter(item, spec) {
+      if (spec.type === 'none') return true;
+      if (spec.type === 'notgood') {
+        const p = item.profiles && item.profiles[spec.profile];
+        return tierOf(p) !== 'good';
+      }
+      if (spec.type === 'fixable') {
+        const p = item.profiles && item.profiles[spec.profile];
+        return tierOf(p) === 'fixable';
+      }
+      if (spec.type === 'fixable_any') {
+        return PROFILES.some((id) => tierOf(item.profiles[id]) === 'fixable');
+      }
+      return true;
+    }
+
+    function rowProfileHighlightClass(pid, tier, spec) {
+      if (spec.type === 'none') return '';
+      if (spec.type === 'notgood' && spec.profile === pid) return 'profile-highlight-notgood';
+      if (spec.type === 'fixable' && spec.profile === pid && tier === 'fixable') return 'profile-highlight-fixable';
+      if (spec.type === 'fixable_any' && tier === 'fixable') return 'profile-highlight-fixable';
+      return '';
+    }
+
+    function money(n) {
+      if (typeof n !== 'number' || !Number.isFinite(n)) return '—';
+      return n.toFixed(4);
+    }
+
+    function renderOutcomes(outcomes) {
+      const xs = Array.isArray(outcomes) ? outcomes : [];
+      if (!xs.length) return '<div class="muted">No outcomes array</div>';
+      return xs.map((o) => {
+        const effort = o && o.remediationEffort ? ` · ${o.remediationEffort}` : '';
+        return `<span class="pill" title="${esc(o.reason)}"><b>${esc(o.code)}</b> · ${esc(o.severity)}${effort}</span>`;
+      }).join('');
+    }
+
+    function renderList(lines) {
+      const xs = Array.isArray(lines) ? lines : [];
+      if (!xs.length) return '<div class="muted">—</div>';
+      return '<ul>' + xs.map((x) => `<li>${esc(x)}</li>`).join('') + '</ul>';
+    }
+
+    function applyFilters(items) {
+      const labelFilter = document.getElementById('filterLabel').value;
+      const profileSpec = parseProfileFilter(document.getElementById('filterProfile').value);
+      const sortBy = document.getElementById('sortBy').value;
+
+      let out = items.filter((item) => {
+        const label = item.humanLabel || 'unlabelled';
+        if (labelFilter !== 'all' && label !== labelFilter) return false;
+        return passesProfileHighlightFilter(item, profileSpec);
+      });
+
+      out = out.slice().sort((a, b) => {
+        if (sortBy === 'filename') return a.filename.localeCompare(b.filename);
+        if (sortBy === 'worst-v25') {
+          const pa = PROFILES.map((pid) => tierRank[tierOf(a.profiles[pid])] || 1);
+          const pb = PROFILES.map((pid) => tierRank[tierOf(b.profiles[pid])] || 1);
+          const ma = Math.max(...pa);
+          const mb = Math.max(...pb);
+          return mb - ma || a.filename.localeCompare(b.filename);
+        }
+        return 0;
+      });
+      return out;
+    }
+
+    function render() {
+      if (!state.data) return;
+      const cards = document.getElementById('cards');
+      const items = applyFilters(state.data.results || []);
+      cards.innerHTML = '';
+
+      if (!items.length) {
+        cards.innerHTML = '<div class="empty">No matches for current filters.</div>';
+        return;
+      }
+
+      const profileSpec = parseProfileFilter(document.getElementById('filterProfile').value);
+
+      items.forEach((item) => {
+        const card = document.createElement('div');
+        card.className = 'card';
+
+        const left = document.createElement('div');
+        left.className = 'imageWrap';
+        const imgBase = (state.data.meta && state.data.meta.runConfig && state.data.meta.runConfig.imagesWebPath) || 'images';
+        const imgSrc = (imgBase.endsWith('/') ? imgBase : imgBase + '/') + item.filename;
+        left.innerHTML = '<img src="' + esc(imgSrc) + '" alt="' + esc(item.filename) + '" loading="lazy" />';
+
+        const right = document.createElement('div');
+        const label = item.humanLabel || 'unlabelled';
+
+        right.innerHTML = `
+          <div class="head">
+            <div class="filename">${esc(item.filename)}</div>
+            <select data-kind="label">
+              <option value="unlabelled" ${label === 'unlabelled' ? 'selected' : ''}>unlabelled</option>
+              <option value="good" ${label === 'good' ? 'selected' : ''}>good</option>
+              <option value="bad" ${label === 'bad' ? 'selected' : ''}>bad</option>
+              <option value="borderline" ${label === 'borderline' ? 'selected' : ''}>borderline</option>
+            </select>
+          </div>
+        `;
+
+        PROFILES.forEach((pid) => {
+          const payload = item.profiles && item.profiles[pid];
+          const t25 = tierOf(payload);
+          const t2 = payload && payload.verdictV2;
+          const customer = payload && payload.decision && payload.decision.customerOutcome;
+          const tc = payload && payload.tokenCost;
+          const synopsis = payload && payload.modelComparison && payload.modelComparison.sonnetSynopsis;
+          const hi = rowProfileHighlightClass(pid, t25, profileSpec);
+
+          const row = document.createElement('div');
+          row.className = 'row' + (hi ? ' ' + hi : '');
+          row.innerHTML = `
+            <div class="rowTop">
+              <div class="name">${profileNames[pid]}</div>
+              <div>
+                <div title="V2.5 = verdict from outcomes (compare this across batch JSON files). Engine = tier before outcomes in this request only."><span class="muted">V2.5</span> <span class="badge tier-${esc(t25)}">${esc(t25)}</span>
+                  <span class="muted" style="margin-left:8px;">Engine</span> <span class="badge tier-${esc(t2 || 'bad')}">${esc(t2 || '—')}</span></div>
+                <div class="muted" style="margin-top:4px;">customerOutcome: <b>${esc(customer || '—')}</b></div>
+                <div class="section">
+                  <h4>Outcomes</h4>
+                  <div>${renderOutcomes(payload && payload.outcomes)}</div>
+                </div>
+                <div class="section">
+                  <h4>Feedback (V2.5)</h4>
+                  ${renderList(payload && payload.feedbackV25)}
+                </div>
+                <div class="section">
+                  <h4>Feedback (engine / pre-outcomes)</h4>
+                  <div class="muted" style="font-size:11px;margin:-2px 0 6px;">Same request, before structured outcomes — not your other batch file.</div>
+                  ${renderList(payload && payload.feedbackV2)}
+                </div>
+                <div class="section">
+                  <h4>LLM synopsis</h4>
+                  <div class="muted">${esc(synopsis || '—')}</div>
+                </div>
+                <div class="section">
+                  <h4>Token cost (estimate)</h4>
+                  <div class="muted">
+                    in: ${esc(tc && tc.inputTokens)} · out: ${esc(tc && tc.outputTokens)} · total: ${esc(tc && tc.totalTokens)}
+                    · USD total: $${money(tc && tc.estimatedUsdTotal)}
+                  </div>
+                </div>
+              </div>
+              <div style="text-align:right;">
+                <button type="button" class="expandBtn" data-profile="${esc(pid)}">raw</button>
+              </div>
+            </div>
+            <pre class="raw"></pre>
+          `;
+
+          const btn = row.querySelector('button.expandBtn');
+          const pre = row.querySelector('pre.raw');
+          pre.textContent = JSON.stringify(payload, null, 2);
+          btn.addEventListener('click', () => pre.classList.toggle('show'));
+
+          right.appendChild(row);
+        });
+
+        const notes = document.createElement('div');
+        notes.className = 'notes';
+        notes.innerHTML = '<textarea placeholder="Notes...">' + esc(item.notes || '') + '</textarea>';
+        right.appendChild(notes);
+
+        right.querySelector('select[data-kind="label"]').addEventListener('change', (e) => {
+          item.humanLabel = e.target.value === 'unlabelled' ? null : e.target.value;
+          render();
+        });
+        right.querySelector('textarea').addEventListener('input', (e) => {
+          item.notes = e.target.value;
+        });
+
+        card.appendChild(left);
+        card.appendChild(right);
+        cards.appendChild(card);
+      });
+    }
+
+    function setMeta() {
+      const meta = state.data && state.data.meta;
+      document.getElementById('meta').textContent = meta
+        ? `engine: ${meta.engine || 'v2.5'} | runAt: ${meta.runAt} | imageCount: ${meta.imageCount} | api: ${meta.runConfig && meta.runConfig.apiBase}`
+        : '';
+    }
+
+    async function loadDefault() {
+      const err = document.getElementById('error');
+      err.textContent = '';
+      try {
+        const res = await fetch('./results-v25-post-advisory-max20.json');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        state.data = await res.json();
+        setMeta();
+        render();
+      } catch (e) {
+        err.textContent =
+          'Auto-load failed (common on file:// or if the sample was removed). Use "Load JSON" to open a batch JSON file.';
+      }
+    }
+
+    function saveJson() {
+      if (!state.data) return;
+      const text = JSON.stringify(state.data, null, 2);
+      const blob = new Blob([text], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'results-v25.labelled.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+
+    document.getElementById('saveBtn').addEventListener('click', saveJson);
+    document.getElementById('fileLoader').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const text = await file.text();
+      state.data = JSON.parse(text);
+      document.getElementById('error').textContent = '';
+      setMeta();
+      render();
+    });
+
+    ['filterLabel', 'filterProfile', 'sortBy'].forEach((id) => {
+      document.getElementById(id).addEventListener('change', render);
+    });
+
+    loadDefault();
+  </script>
+</body>
+</html>

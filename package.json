@@ -1,0 +1,32 @@
+{
+  "name": "headshot-engine",
+  "version": "0.1.0",
+  "description": "Headshot assessment API: Vision + Sharp CV, optional LLM (Claude/Gemini), V2.5 structured outcomes. Runnable as its own repo.",
+  "private": true,
+  "scripts": {
+    "api": "GOOGLE_CLOUD_QUOTA_PROJECT=${GOOGLE_CLOUD_QUOTA_PROJECT:-sherpa-lab} node --import tsx server.ts",
+    "analyze": "GOOGLE_CLOUD_QUOTA_PROJECT=${GOOGLE_CLOUD_QUOTA_PROJECT:-sherpa-lab} node --import tsx scripts/analyze.ts --",
+    "analyze:v25": "GOOGLE_CLOUD_QUOTA_PROJECT=${GOOGLE_CLOUD_QUOTA_PROJECT:-sherpa-lab} node --import tsx scripts/analyze-v25.ts --",
+    "batch": "node --import tsx batch/batch-run.ts",
+    "batch:v25": "node --import tsx batch/batch-v25-run.ts",
+    "headshot-engine:batch": "node --import tsx batch/batch-run.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.80.0",
+    "@google-cloud/vision": "^5.3.4",
+    "@google/generative-ai": "^0.21.0",
+    "express": "^4.21.0",
+    "multer": "^1.4.5-lts.1",
+    "sharp": "^0.33.5"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/multer": "^1.4.11",
+    "@types/node": "^20.11.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.3.3"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

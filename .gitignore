@@ -1,0 +1,20 @@
+# Standalone clone / local dev — keep secrets and deps out of git
+node_modules/
+.env
+.env.local
+.env.*.local
+
+# OS / editor
+.DS_Store
+
+# Local Claude Code settings (machine-specific paths)
+.claude/settings.local.json
+
+# TypeScript emit (if you add tsc build later)
+dist/
+
+# Local batch run logs (not for git)
+batch/run-log-*.txt
+
+# Optional: uncomment to stop committing new batch outputs (keep samples with git add -f)
+# batch/results*.json

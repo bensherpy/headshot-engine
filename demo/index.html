@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Headshot Engine — tune</title>
+  <style>
+    :root { font-family: system-ui, sans-serif; background: #f5f5f5; color: #111; }
+    body { max-width: 880px; margin: 0 auto; padding: 1rem; }
+    h1 { font-size: 1.25rem; margin: 0 0 0.5rem; }
+    .muted { color: #555; font-size: 0.9rem; margin-bottom: 1rem; }
+    section { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }
+    input[type="file"] { margin-bottom: 0.75rem; }
+    button { padding: 0.45rem 0.9rem; border-radius: 6px; border: 1px solid #1565c0; background: #1565c0; color: #fff; cursor: pointer; font-weight: 600; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .err { color: #b71c1c; font-size: 0.9rem; }
+    .timing { font-size: 0.85rem; color: #666; margin: 0.5rem 0; }
+    ul.comp { list-style: none; padding-left: 0; margin: 0.25rem 0; font-size: 0.9rem; }
+    .row { display: flex; align-items: center; gap: 0.5rem; margin: 0.2rem 0; font-size: 0.88rem; }
+    progress { width: 120px; height: 10px; }
+    pre { background: #f1f3f5; padding: 0.75rem; border-radius: 6px; overflow: auto; font-size: 0.75rem; max-height: 320px; }
+    summary { cursor: pointer; font-weight: 600; margin-top: 0.5rem; }
+    .thumb { max-width: 100%; max-height: 240px; border-radius: 6px; border: 1px solid #eee; margin-top: 0.5rem; }
+    .tabs { display: flex; gap: 0; margin-bottom: 1rem; }
+    .tab { padding: 0.5rem 1.2rem; cursor: pointer; border: 1px solid #ddd; background: #eee; font-weight: 600; font-size: 0.9rem; }
+    .tab:first-child { border-radius: 6px 0 0 6px; }
+    .tab:last-child { border-radius: 0 6px 6px 0; }
+    .tab.active { background: #1565c0; color: #fff; border-color: #1565c0; }
+    select { padding: 0.35rem 0.5rem; border-radius: 4px; border: 1px solid #ccc; }
+    .controls { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.75rem; }
+    .badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 4px; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; }
+    .badge-pass { background: #c8e6c9; color: #2e7d32; }
+    .badge-info { background: #e3f2fd; color: #1565c0; }
+    .badge-warning { background: #fff3e0; color: #e65100; }
+    .badge-fail { background: #ffcdd2; color: #b71c1c; }
+    .verdict { font-size: 1.1rem; font-weight: 700; margin: 0.5rem 0; }
+    .verdict-pass { color: #2e7d32; }
+    .verdict-review { color: #e65100; }
+    .verdict-fail { color: #b71c1c; }
+    .dim-card { border: 1px solid #e0e0e0; border-radius: 6px; padding: 0.75rem; margin: 0.5rem 0; }
+    .dim-header { display: flex; justify-content: space-between; align-items: center; }
+    .dim-name { font-weight: 600; text-transform: capitalize; }
+    .dim-evidence { font-size: 0.85rem; color: #555; margin-top: 0.25rem; }
+    .feedback-item { padding: 0.4rem 0; border-bottom: 1px solid #f0f0f0; }
+    label.cb { display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h1>Headshot Engine</h1>
+  <p class="muted">Upload an image, choose V1, V2, or <strong>V2.5</strong> (<code>POST /assess/v2_5</code> — structured outcomes + telemetry).</p>
+
+  <section>
+    <div class="tabs">
+      <div class="tab active" data-version="v1">V1 (Signals v3)</div>
+      <div class="tab" data-version="v2">V2 (Dimensions)</div>
+      <div class="tab" data-version="v25">V2.5</div>
+    </div>
+
+    <div class="controls" id="v2controls" style="display:none;">
+      <label>Profile: <select id="profileSelect"><option value="lenient">Lenient</option></select></label>
+      <label>LLM: <select id="llmMode">
+        <option value="force" selected>Full review — all dimensions (default)</option>
+        <option value="borderline">Borderline only (faster)</option>
+        <option value="skip">Skip LLM (CV only)</option>
+      </select></label>
+      <label>Provider: <select id="llmProvider">
+        <option value="claude">Claude Sonnet</option>
+        <option value="gemini">Gemini Flash</option>
+      </select></label>
+    </div>
+
+    <div class="controls">
+      <label>API Base: <input id="apiBase" type="text" style="width:320px;" /></label>
+    </div>
+
+    <label><strong>Image</strong></label><br />
+    <input type="file" id="f" accept="image/jpeg,image/png,image/webp" />
+    <div><button type="button" id="go" disabled>Run assess</button></div>
+    <p id="err" class="err" style="display:none;"></p>
+    <p id="timing" class="timing"></p>
+    <img id="preview" class="thumb" alt="" style="display:none;" />
+  </section>
+
+  <!-- V1 Output -->
+  <section id="outV1" style="display:none;">
+    <h2 style="font-size:1rem;margin-top:0;">Compliance</h2>
+    <ul class="comp" id="comp"></ul>
+    <h2 style="font-size:1rem;">Intensity (0-100, higher = worse)</h2>
+    <div id="intensity"></div>
+    <h2 style="font-size:1rem;">Summary</h2>
+    <ul id="bullets"></ul>
+    <h2 style="font-size:1rem;">Signals</h2>
+    <ul id="siglist"></ul>
+    <details>
+      <summary>Raw JSON (signalsV3)</summary>
+      <pre id="raw"></pre>
+    </details>
+  </section>
+
+  <!-- V2 Output -->
+  <section id="outV2" style="display:none;">
+    <div id="v2verdict"></div>
+    <h2 style="font-size:1rem;margin-top:0.5rem;">Dimensions</h2>
+    <div id="v2dims"></div>
+    <h2 style="font-size:1rem;">Feedback</h2>
+    <div id="v2feedback"></div>
+    <div id="v2llmrow"></div>
+    <div id="v2extras"></div>
+    <details>
+      <summary>Diagnostics (schema 2.5) — CV before LLM vs LLM</summary>
+      <pre id="v2diag" style="max-height:420px;"></pre>
+    </details>
+    <details>
+      <summary>Raw JSON (v2)</summary>
+      <pre id="v2raw"></pre>
+    </details>
+  </section>
+
+  <!-- V2.5 Output -->
+  <section id="outV25" style="display:none;">
+    <p class="muted" style="margin-top:0;">Endpoint: <code>POST /assess/v2_5</code> — Vision + metrics always run. With API keys set, the LLM reviews <strong>all dimensions</strong> by default. Use query <code>forceLlm=false</code> only for a faster borderline-only pass. Params: <code>profile</code>, <code>skipLlm</code>, <code>forceLlm</code>, <code>llmProvider</code>.</p>
+    <div id="v25banner"></div>
+    <h2 style="font-size:1rem;margin-top:0.75rem;">Structured outcomes</h2>
+    <div id="v25outcomes"></div>
+    <h2 style="font-size:1rem;">Decision</h2>
+    <pre id="v25decision" style="margin:0;font-size:0.85rem;background:#f1f3f5;padding:0.5rem;border-radius:6px;"></pre>
+    <h2 style="font-size:1rem;">Signals (CV / LLM / consensus)</h2>
+    <pre id="v25signals" style="margin:0;font-size:0.8rem;max-height:140px;overflow:auto;background:#f1f3f5;padding:0.5rem;border-radius:6px;"></pre>
+    <h2 style="font-size:1rem;">Token cost (estimate)</h2>
+    <div id="v25token" class="muted"></div>
+    <h2 style="font-size:1rem;margin-top:0.75rem;">Feedback (V2.5)</h2>
+    <div id="v25feedbackV25"></div>
+    <h2 style="font-size:1rem;">V2 tier vs V2.5</h2>
+    <div id="v25compare"></div>
+    <h2 style="font-size:1rem;margin-top:0.5rem;">Dimensions</h2>
+    <div id="v25dims"></div>
+    <h2 style="font-size:1rem;">Feedback (V2 pipeline)</h2>
+    <div id="v25feedback"></div>
+    <div id="v25llmrow"></div>
+    <div id="v25extras"></div>
+    <details>
+      <summary>Diagnostics</summary>
+      <pre id="v25diag" style="max-height:420px;"></pre>
+    </details>
+    <details>
+      <summary>Raw JSON (v2.5)</summary>
+      <pre id="v25raw"></pre>
+    </details>
+  </section>
+
+  <script>
+    let activeVersion = 'v1';
+    const apiBaseInput = document.getElementById('apiBase');
+
+    function getApiBase() {
+      const raw = (apiBaseInput.value || '').trim();
+      const normalized = raw.replace(/\/+$/, '');
+      return normalized || window.location.origin;
+    }
+
+    function apiUrl(path) {
+      return new URL(path, getApiBase()).href;
+    }
+
+    function esc(s) {
+      const d = document.createElement('div');
+      d.textContent = s;
+      return d.innerHTML;
+    }
+
+    function renderDimensionCards(dimensions) {
+      return (dimensions || []).map((d) => {
+        const sev = d.severity;
+        return '<div class="dim-card"><div class="dim-header"><span class="dim-name">' + esc(d.dimension) + '</span><span><strong>' + d.rawScore + '/100</strong> <span class="badge badge-' + sev + '">' + sev + '</span></span></div><progress max="100" value="' + d.rawScore + '" style="width:100%;height:6px;margin:0.3rem 0;"></progress><div class="dim-evidence">' + esc(d.evidence) + '</div></div>';
+      }).join('');
+    }
+
+    function renderModelComparisonExtras(data) {
+      const extrasAll = (data.extras || []).map((e) => {
+        const ok = e.passed;
+        return '<div class="feedback-item">' + (ok ? '&#10003;' : '&#10007;') + ' <strong>' + esc(e.id) + '</strong> — ' + esc(e.evidence) + '</div>';
+      }).join('');
+      const extrasHtml = extrasAll ? '<h2 style="font-size:1rem;">Automated checks (extras)</h2>' + extrasAll : '';
+      if (!data.modelComparison) return extrasHtml;
+      const comp = data.modelComparison;
+      let html = '';
+      function llmSignalBadge(signal) {
+        if (!signal) return '';
+        const cls = signal === 'bad' ? 'badge-fail' : signal === 'fixable' ? 'badge-warning' : 'badge-pass';
+        return '<div style="margin:0.35rem 0;"><span class="badge ' + cls + '">llmSignal (max conf)</span> <strong>' + esc(signal) + '</strong> <span class="muted" style="font-weight:400;">— coarse tier from per-dimension 0–1 scores</span></div>';
+      }
+      if (comp.provider === 'claude') {
+        const sonnetMs = comp.models.find((m) => m.model === 'sonnet')?.durationMs || 0;
+        const sonnetErr = comp.models.find((m) => m.model === 'sonnet')?.error;
+        html = '<h2 style="font-size:1rem;">Claude Sonnet (LLM)</h2><div style="font-size:0.9rem;">';
+        const flagsHtml = sonnetErr ? '<div style="color:red;">Error: ' + esc(sonnetErr) + '</div>' : '<pre style="margin:0.4rem 0 0;font-size:0.8rem;max-height:100px;overflow-y:auto;">' + esc(JSON.stringify(comp.sonnet, null, 2)) + '</pre>';
+        const confHtml = comp.sonnetConfidence && Object.keys(comp.sonnetConfidence).length
+          ? '<div class="muted" style="margin-top:0.35rem;font-size:0.8rem;">Per-dimension confidence (0–1, issue real):</div><pre style="margin:0.25rem 0 0;font-size:0.8rem;max-height:100px;overflow-y:auto;">' + esc(JSON.stringify(comp.sonnetConfidence, null, 2)) + '</pre>'
+          : '';
+        const obsHtml = comp.sonnetObservation ? '<div class="muted" style="margin-top:0.35rem;">Observation: ' + esc(comp.sonnetObservation) + '</div>' : '';
+        const synHtml = comp.sonnetSynopsis ? '<div style="margin-top:0.5rem;font-style:italic;color:#333;font-size:0.88rem;border-left:3px solid #1565c0;padding-left:0.5rem;">Synopsis: ' + esc(comp.sonnetSynopsis) + '</div>' : '';
+        html += '<div style="border:1px solid #ccc;padding:0.5rem;border-radius:4px;"><strong>Sonnet</strong> (' + sonnetMs + 'ms)' + llmSignalBadge(comp.llmSignal) + obsHtml + flagsHtml + confHtml + synHtml + '</div></div>';
+      } else if (comp.pro != null && comp.flash != null) {
+        const proMs = comp.models.find((m) => m.model === 'pro')?.durationMs || 0;
+        const flashMs = comp.models.find((m) => m.model === 'flash')?.durationMs || 0;
+        const proErr = comp.models.find((m) => m.model === 'pro')?.error;
+        const flashErr = comp.models.find((m) => m.model === 'flash')?.error;
+        html = '<h2 style="font-size:1rem;">Gemini Pro + Flash (comparison)</h2>';
+        html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;font-size:0.9rem;">';
+        const proFlagsHtml = proErr ? '<div style="color:red;">Error: ' + esc(proErr) + '</div>' : '<pre style="margin:0.4rem 0 0;font-size:0.8rem;max-height:80px;overflow-y:auto;">' + esc(JSON.stringify(comp.pro, null, 2)) + '</pre>';
+        const proSynHtml = comp.proSynopsis ? '<div style="margin-top:0.5rem;font-style:italic;color:#444;font-size:0.85rem;">' + esc(comp.proSynopsis) + '</div>' : '';
+        html += '<div style="border:1px solid #ccc;padding:0.5rem;border-radius:4px;"><strong>Pro</strong> (' + proMs + 'ms)' + proFlagsHtml + proSynHtml + '</div>';
+        const flashFlagsHtml = flashErr ? '<div style="color:red;">Error: ' + esc(flashErr) + '</div>' : '<pre style="margin:0.4rem 0 0;font-size:0.8rem;max-height:80px;overflow-y:auto;">' + esc(JSON.stringify(comp.flash, null, 2)) + '</pre>';
+        const flashSynHtml = comp.flashSynopsis ? '<div style="margin-top:0.5rem;font-style:italic;color:#444;font-size:0.85rem;">' + esc(comp.flashSynopsis) + '</div>' : '';
+        html += '<div style="border:1px solid #ccc;padding:0.5rem;border-radius:4px;"><strong>Flash</strong> (' + flashMs + 'ms)' + flashFlagsHtml + flashSynHtml + '</div>';
+        html += '</div>';
+      } else if (comp.flash != null) {
+        const flashMs = comp.models.find((m) => m.model === 'flash')?.durationMs || 0;
+        const flashErr = comp.models.find((m) => m.model === 'flash')?.error;
+        html = '<h2 style="font-size:1rem;">Gemini Flash (LLM)</h2><div style="font-size:0.9rem;">';
+        const flagsHtml = flashErr ? '<div style="color:red;">Error: ' + esc(flashErr) + '</div>' : '<pre style="margin:0.4rem 0 0;font-size:0.8rem;max-height:100px;overflow-y:auto;">' + esc(JSON.stringify(comp.flash, null, 2)) + '</pre>';
+        const confHtml = comp.flashConfidence && Object.keys(comp.flashConfidence).length
+          ? '<div class="muted" style="margin-top:0.35rem;font-size:0.8rem;">Per-dimension confidence (0–1):</div><pre style="margin:0.25rem 0 0;font-size:0.8rem;max-height:100px;overflow-y:auto;">' + esc(JSON.stringify(comp.flashConfidence, null, 2)) + '</pre>'
+          : '';
+        const synHtml = comp.flashSynopsis ? '<div style="margin-top:0.5rem;font-style:italic;color:#333;font-size:0.88rem;border-left:3px solid #1565c0;padding-left:0.5rem;">Synopsis: ' + esc(comp.flashSynopsis) + '</div>' : '';
+        html += '<div style="border:1px solid #ccc;padding:0.5rem;border-radius:4px;"><strong>Flash</strong> (' + flashMs + 'ms)' + llmSignalBadge(comp.llmSignal) + flagsHtml + confHtml + synHtml + '</div></div>';
+      } else {
+        html = '<h2 style="font-size:1rem;">LLM payload</h2><pre style="font-size:0.8rem;">' + esc(JSON.stringify(comp, null, 2)) + '</pre>';
+      }
+      return html + extrasHtml;
+    }
+
+    // If loaded from file://, default to local API host
+    if (window.location.protocol === 'file:') {
+      apiBaseInput.value = 'http://localhost:3350';
+    } else {
+      apiBaseInput.value = window.location.origin;
+    }
+
+    // Tab switching
+    document.querySelectorAll('.tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        activeVersion = tab.dataset.version;
+        const v2ish = activeVersion === 'v2' || activeVersion === 'v25';
+        document.getElementById('v2controls').style.display = v2ish ? 'flex' : 'none';
+        document.getElementById('outV1').style.display = 'none';
+        document.getElementById('outV2').style.display = 'none';
+        document.getElementById('outV25').style.display = 'none';
+      });
+    });
+
+    // Load profiles
+    fetch(apiUrl('/profiles')).then(r => r.json()).then(data => {
+      const sel = document.getElementById('profileSelect');
+      sel.innerHTML = '';
+      (data.profiles || []).forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = p.name + ' (' + Object.values(p.dimensions).join('/') + ')';
+        sel.appendChild(opt);
+      });
+    }).catch(() => {});
+
+    const f = document.getElementById('f');
+    const go = document.getElementById('go');
+    const err = document.getElementById('err');
+    const timing = document.getElementById('timing');
+    const preview = document.getElementById('preview');
+
+    f.addEventListener('change', () => {
+      go.disabled = !f.files?.length;
+      err.style.display = 'none';
+    });
+
+    go.addEventListener('click', async () => {
+      const file = f.files?.[0];
+      if (!file) return;
+      err.style.display = 'none';
+      document.getElementById('outV1').style.display = 'none';
+      document.getElementById('outV2').style.display = 'none';
+      document.getElementById('outV25').style.display = 'none';
+      go.disabled = true;
+      timing.textContent = 'Running...';
+      preview.src = URL.createObjectURL(file);
+      preview.style.display = 'block';
+
+      const form = new FormData();
+      form.append('image', file);
+      const t0 = performance.now();
+
+      try {
+        if (activeVersion === 'v1') {
+          await runV1(form, t0);
+        } else if (activeVersion === 'v25') {
+          await runV25(form, t0);
+        } else {
+          await runV2(form, t0);
+        }
+      } catch (e) {
+        err.textContent = String(e.message || e);
+        err.style.display = 'block';
+        timing.textContent = '';
+      } finally {
+        go.disabled = false;
+      }
+    });
+
+    async function runV1(form, t0) {
+      const res = await fetch(apiUrl('/assess'), { method: 'POST', body: form });
+      const data = await res.json();
+      const ms = Math.round(performance.now() - t0);
+      if (!data.success) { showErr(data); return; }
+
+      timing.textContent = 'Round-trip ' + ms + ' ms | preprocess ' + data.timings.preprocessMs + ' ms | assess ' + data.timings.assessMs + ' ms | processed ' + (data.imageInfo?.processed?.width ?? '-') + 'x' + (data.imageInfo?.processed?.height ?? '-');
+      const v3 = data.signalsV3;
+      const c = v3.compliance;
+
+      document.getElementById('comp').innerHTML = [
+        ['Single face', c.hasSingleFace], ['Face large enough', c.faceLargeEnough],
+        ['Pose OK', c.poseOk], ['Eyes open', c.eyesOpenOk],
+        ['No document artifact', !c.documentLike], ['Rotation OK', c.rotationOk],
+        ['Glasses (info)', c.glassesPresent], ['Mouth open (info)', c.mouthOpen],
+      ].map(([l, ok]) => '<li>' + (ok ? '&#10003;' : '&#10007;') + ' ' + l + '</li>').join('');
+
+      const I = v3.intensity || {};
+      const keys = ['blur','lighting','compression','exposure','clarity','microtexture','faceBackgroundSeparation'];
+      document.getElementById('intensity').innerHTML = keys.filter(k => I[k] != null).map(k => {
+        return '<div class="row">' + k + ': <strong>' + I[k] + '</strong> <progress max="100" value="' + I[k] + '"></progress></div>';
+      }).join('');
+
+      document.getElementById('bullets').innerHTML = (v3.summaryBullets || []).map(b => '<li>' + esc(b) + '</li>').join('') || '<li>-</li>';
+      document.getElementById('siglist').innerHTML = (v3.signals || []).map(s => '<li><strong>[' + esc(s.severity) + ']</strong> ' + esc(s.evidence || s.id) + '</li>').join('') || '<li>-</li>';
+      document.getElementById('raw').textContent = JSON.stringify(v3, null, 2);
+      document.getElementById('outV1').style.display = 'block';
+    }
+
+    async function runV2(form, t0) {
+      const profile = document.getElementById('profileSelect').value;
+      const llmMode = document.getElementById('llmMode').value;
+      const llmProvider = document.getElementById('llmProvider').value;
+      const url = new URL('/assess/v2', getApiBase());
+      url.searchParams.set('profile', profile);
+      if (llmMode === 'skip') url.searchParams.set('skipLlm', 'true');
+      if (llmMode === 'borderline') url.searchParams.set('forceLlm', 'false');
+      if (llmProvider !== 'gemini') url.searchParams.set('llmProvider', llmProvider);
+      const res = await fetch(url.href, { method: 'POST', body: form });
+      const data = await res.json();
+      const ms = Math.round(performance.now() - t0);
+      if (!data.success) { showErr(data); return; }
+
+      const t = data.timings;
+      timing.textContent = 'Round-trip ' + ms + ' ms | preprocess ' + t.preprocessMs + ' ms | vision ' + t.visionMs + ' ms | metrics ' + t.metricsMs + ' ms' + (t.llmMs ? ' | llm ' + t.llmMs + ' ms' : '') + (t.correctionsMs ? ' | corrections ' + t.correctionsMs + ' ms' : '') + ' | total ' + t.totalMs + ' ms' + (data.llmUsed ? ' (LLM used)' : '');
+
+      // Top-level LLM confirmations (dimension → confirmed issue?)
+      const llmConf = data.llmConfirmations;
+      const llmConfKeys = llmConf && typeof llmConf === 'object' ? Object.keys(llmConf) : [];
+      if (llmConfKeys.length) {
+        document.getElementById('v2llmrow').innerHTML = '<h2 style="font-size:1rem;margin-top:0;">LLM confirmations</h2><pre style="margin:0;font-size:0.8rem;max-height:100px;overflow:auto;">' + esc(JSON.stringify(llmConf, null, 2)) + '</pre>';
+      } else {
+        document.getElementById('v2llmrow').innerHTML = '';
+      }
+
+      // Verdict (tier + legacy tri-state for styling)
+      const vc = data.verdict;
+      let legacy = data.verdictLegacy;
+      if (!legacy) {
+        if (vc === 'good') legacy = 'pass';
+        else if (vc === 'fixable') legacy = 'review';
+        else if (vc === 'bad') legacy = 'fail';
+        else legacy = (vc === 'pass' || vc === 'review' || vc === 'fail') ? vc : 'fail';
+      }
+      const tierLabel = (vc === 'good' || vc === 'fixable' || vc === 'bad') ? vc : (legacy === 'pass' ? 'good' : legacy === 'review' ? 'fixable' : 'bad');
+      const cssTier = legacy === 'pass' ? 'pass' : legacy === 'review' ? 'review' : 'fail';
+      document.getElementById('v2verdict').innerHTML = '<div class="verdict verdict-' + cssTier + '">Verdict: ' + esc(tierLabel) + ' <span class="muted">(legacy ' + esc(legacy) + ')</span></div><div class="muted">Profile: ' + esc(data.profile.name) + '</div>';
+
+      document.getElementById('v2dims').innerHTML = renderDimensionCards(data.dimensions);
+
+      document.getElementById('v2feedback').innerHTML = (data.feedback || []).map(f => '<div class="feedback-item">' + esc(f) + '</div>').join('');
+
+      document.getElementById('v2extras').innerHTML = renderModelComparisonExtras(data);
+
+      document.getElementById('v2diag').textContent = data.diagnostics
+        ? JSON.stringify(data.diagnostics, null, 2)
+        : '(no diagnostics — use omitDiagnostics=false on API; default includes this block)';
+      document.getElementById('v2raw').textContent = JSON.stringify(data, null, 2);
+      document.getElementById('outV2').style.display = 'block';
+    }
+
+    async function runV25(form, t0) {
+      const profile = document.getElementById('profileSelect').value;
+      const llmMode = document.getElementById('llmMode').value;
+      const llmProvider = document.getElementById('llmProvider').value;
+      const url = new URL('/assess/v2_5', getApiBase());
+      url.searchParams.set('profile', profile);
+      if (llmMode === 'skip') url.searchParams.set('skipLlm', 'true');
+      if (llmMode === 'borderline') url.searchParams.set('forceLlm', 'false');
+      if (llmProvider !== 'claude') url.searchParams.set('llmProvider', llmProvider);
+      const res = await fetch(url.href, { method: 'POST', body: form });
+      const data = await res.json();
+      const ms = Math.round(performance.now() - t0);
+      if (!data.success) { showErr(data); return; }
+
+      const t = data.timings;
+      timing.textContent = 'Round-trip ' + ms + ' ms | preprocess ' + t.preprocessMs + ' ms | vision ' + t.visionMs + ' ms | metrics ' + t.metricsMs + ' ms' + (t.llmMs ? ' | llm ' + t.llmMs + ' ms' : '') + (t.correctionsMs ? ' | corrections ' + t.correctionsMs + ' ms' : '') + ' | total ' + t.totalMs + ' ms' + (data.llmUsed ? ' (LLM used)' : '') + ' · V2.5';
+
+      const v25 = data.verdictV25 || data.verdict;
+      const cssV25 = v25 === 'good' ? 'pass' : v25 === 'fixable' ? 'review' : 'fail';
+      const dec = data.decision || {};
+      document.getElementById('v25banner').innerHTML =
+        '<div class="verdict verdict-' + cssV25 + '">V2.5 verdict: <strong>' + esc(v25) + '</strong> <span class="muted">· version ' + esc(data.version || '2.5') + '</span></div>' +
+        '<div class="muted" style="margin-top:0.35rem;">Profile: ' + esc(data.profile && data.profile.name) + ' · customerOutcome: <strong>' + esc(dec.customerOutcome || '—') + '</strong></div>';
+
+      const outcomes = Array.isArray(data.outcomes) ? data.outcomes : [];
+      document.getElementById('v25outcomes').innerHTML = outcomes.length
+        ? outcomes.map((o) => {
+            const effort = o.remediationEffort ? ' · ' + esc(o.remediationEffort) : '';
+            return '<div class="feedback-item"><span class="badge badge-' + (o.severity === 'fail' ? 'fail' : o.severity === 'warning' ? 'warning' : 'info') + '">' + esc(o.severity) + '</span> <strong>' + esc(o.code) + '</strong> <span class="muted">(' + esc(o.source) + ')</span>' + effort + '<div class="dim-evidence">' + esc(o.reason || '') + '</div></div>';
+          }).join('')
+        : '<div class="muted">No outcomes array</div>';
+
+      document.getElementById('v25decision').textContent = JSON.stringify(dec, null, 2);
+      document.getElementById('v25signals').textContent = data.signals
+        ? JSON.stringify(data.signals, null, 2)
+        : '(none — early exit or not included)';
+      const tc = data.tokenCost;
+      document.getElementById('v25token').innerHTML = tc
+        ? 'in: ' + esc(tc.inputTokens) + ' · out: ' + esc(tc.outputTokens) + ' · total: ' + esc(tc.totalTokens) + ' · ~USD $' + (typeof tc.estimatedUsdTotal === 'number' ? tc.estimatedUsdTotal.toFixed(4) : esc(tc.estimatedUsdTotal))
+        : '—';
+
+      const fb25 = Array.isArray(data.feedbackV25) ? data.feedbackV25 : [];
+      document.getElementById('v25feedbackV25').innerHTML = fb25.map((x) => '<div class="feedback-item">' + esc(x) + '</div>').join('') || '<div class="muted">—</div>';
+
+      const v2t = data.verdictV2;
+      document.getElementById('v25compare').innerHTML =
+        '<div class="feedback-item">verdictV2 (underlying scorer): <strong>' + esc(v2t || '—') + '</strong> <span class="muted">legacy ' + esc(data.verdictLegacyV2 || '—') + '</span></div>' +
+        '<div class="feedback-item">verdictV25 (shipping): <strong>' + esc(v25) + '</strong></div>';
+
+      document.getElementById('v25dims').innerHTML = renderDimensionCards(data.dimensions);
+
+      document.getElementById('v25feedback').innerHTML = (data.feedback || []).map((f) => '<div class="feedback-item">' + esc(f) + '</div>').join('');
+
+      const llmConf = data.llmConfirmations;
+      const llmConfKeys = llmConf && typeof llmConf === 'object' ? Object.keys(llmConf) : [];
+      if (llmConfKeys.length) {
+        document.getElementById('v25llmrow').innerHTML = '<h2 style="font-size:1rem;margin-top:0;">LLM confirmations</h2><pre style="margin:0;font-size:0.8rem;max-height:100px;overflow:auto;">' + esc(JSON.stringify(llmConf, null, 2)) + '</pre>';
+      } else {
+        document.getElementById('v25llmrow').innerHTML = '';
+      }
+
+      document.getElementById('v25extras').innerHTML = renderModelComparisonExtras(data);
+
+      document.getElementById('v25diag').textContent = data.diagnostics
+        ? JSON.stringify(data.diagnostics, null, 2)
+        : '(no diagnostics — use omitDiagnostics=false on API)';
+      document.getElementById('v25raw').textContent = JSON.stringify(data, null, 2);
+      document.getElementById('outV25').style.display = 'block';
+    }
+
+    function showErr(data) {
+      err.textContent = data.message || data.error || 'Request failed';
+      err.style.display = 'block';
+      timing.textContent = '';
+    }
+  </script>
+</body>
+</html>
